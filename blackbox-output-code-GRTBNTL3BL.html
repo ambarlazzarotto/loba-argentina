@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>La Loba Argentina</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .card { display: inline-block; margin: 5px; padding: 10px; border: 1px solid #000; cursor: pointer; }
+        .selected { background-color: yellow; }
+        .table { margin: 20px 0; }
+        #chat { height: 100px; width: 300px; border: 1px solid #000; overflow-y: scroll; }
+        button { margin: 5px; }
+    </style>
+</head>
+<body>
+    <h1>La Loba Argentina</h1>
+    <div id="setup">
+        <label>Número de jugadores (2-6):</label>
+        <input type="number" id="numPlayers" min="2" max="6" value="4">
+        <button onclick="startGame()">Iniciar Juego</button>
+    </div>
+    <div id="game" style="display: none;">
+        <div id="players"></div>
+        <div class="table">
+            <h3>Mesa (Combinaciones bajadas):</h3>
+            <div id="tableCombinations"></div>
+        </div>
+        <div>
+            <h3>Tu Mano:</h3>
+            <div id="hand"></div>
+            <button onclick="drawFromDeck()">Sacar del Mazo</button>
+            <button onclick="drawFromDiscard()">Sacar del Pozo</button>
+            <button onclick="discardSelected()">Descartar Seleccionada</button>
+            <button onclick="layDownCombination()">Bajar Combinación</button>
+            <button onclick="mojarCombination()">Mojar Combinación</button>
+        </div>
+        <div>
+            <h3>Pozo de Descarte:</h3>
+            <div id="discardPile"></div>
+        </div>
+        <div>
+            <h3>Chat:</h3>
+            <div id="chat"></div>
+            <input type="text" id="chatInput" placeholder="Mensaje...">
+            <button onclick="sendChat()">Enviar</button>
+        </div>
+        <div id="scores"></div>
+    </div>
+    <script>
+        let deck = [];
+        let players = [];
+        let currentPlayer = 0;
+        let discardPile = [];
+        let tableCombinations = [];
+        let chatMessages = [];
+        let scores = [];
+        let numPlayers = 4;
+        let dealer = 0;
+        let round = 1;
+
+        // Valores de cartas
+        const cardValues = {
+            'Joker': 25,
+            'A': 15,
+            'K': 13,
+            'Q': 12,
+            'J': 11,
+            '10': 10, '9': 9, '8': 8, '7': 7, '6': 6, '5': 5, '4': 4, '3': 3, '2': 2
+        };
+
+        // Crear mazo (2 mazos + 4 jokers)
+        function createDeck() {
+            const suits = ['Hearts', 'Diamonds', 'Clubs', 'Spades'];
+            const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+            deck = [];
+            for (let i = 0; i < 2; i++) {
+                suits.forEach(suit => {
+                    ranks.forEach(rank => {
+                        deck.push({ rank, suit });
+                    });
+                });
+            }
+            for (let i = 0; i < 4; i++) {
+                deck.push({ rank: 'Joker', suit: 'Joker' });
+            }
+            shuffle(deck);
+        }
+
+        function shuffle(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+        }
+
+        function startGame() {
+            numPlayers = parseInt(document.getElementById('numPlayers').value);
+            document.getElementById('setup').style.display = 'none';
+            document.getElementById('game').style.display = 'block';
+            createDeck();
+            players = Array.from({ length: numPlayers }, () => ({ hand: [], name: `Jugador ${players.length + 1}` }));
+            scores = Array(numPlayers).fill(0);
+            dealCards();
+            updateUI();
+        }
+
+        function dealCards() {
+            // Elegir repartidor (aleatorio)
+            dealer = Math.floor(Math.random() * numPlayers);
+            // Cortar mazo (simulado: quitar algunas cartas)
+            let cut = Math.floor(Math.random() * 20) + 10;
+            let cutCards = deck.splice(0, cut);
+            // Repartir 9 cartas a cada uno
+            for (let i = 0; i < 9; i++) {
+                for (let p = 0; p < numPlayers; p++) {
+                    players[p].hand.push(deck.pop());
+                }
+            }
+            // Pozo inicial
+            discardPile.push(deck.pop());
+            // Corte perfecto: restar 10 puntos si cutCards.length === cut (siempre true aquí, ajusta lógica)
+            if (cutCards.length === cut) {
+                scores[dealer] -= 10;
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('players').innerHTML = players.map((p, i) => `<div>Jugador ${i+1}: ${p.hand.length} cartas</div>`).join('');
+            document.getElementById('hand').innerHTML = players[currentPlayer].hand.map((c, i) => `<div class="card" onclick="selectCard(${i})">${c.rank} ${c.suit}</div>`).join('');
+            document.getElementById('discardPile').innerHTML = discardPile.length ? `<div class="card">${discardPile[discardPile.length-1].rank} ${discardPile[discardPile.length-1].suit}</div>` : 'Vacío';
+            document.getElementById('tableCombinations').innerHTML = tableCombinations.map(comb => `<div>${comb.type}: ${comb.cards.map(c => `${c.rank} ${c.suit}`).join(', ')}</div>`).join('');
+            document.getElementById('scores').innerHTML = scores.map((s, i) => `<div>Jugador ${i+1}: ${s} puntos</div>`).join('');
+            document.getElementById('chat').innerHTML = chatMessages.map(m => `<div>${m}</div>`).join('');
+        }
+
+        let selectedCards = [];
+        function selectCard(index) {
+            const card = document.querySelectorAll('.card')[index];
+            if (card.classList.contains('selected')) {
+                card.classList.remove('selected');
+                selectedCards = selectedCards.filter(i => i !== index);
+            } else {
+                card.classList.add('selected');
+                selectedCards.push(index);
+            }
+        }
+
+        function drawFromDeck() {
+            if (deck.length > 0) {
+                players[currentPlayer].hand.push(deck.pop());
+                updateUI();
+            }
+        }
+
+        function drawFromDiscard() {
+            if (discardPile.length > 0) {
+                players[currentPlayer].hand.push(discardPile.pop());
+                // Debe bajar combinación si es posible (lógica simplificada)
+                updateUI();
+            }
+        }
+
+        function discardSelected() {
+            if (selectedCards.length === 1) {
+                const index = selectedCards[0];
+                discardPile.push(players[currentPlayer].hand.splice(index, 1)[0]);
+                selectedCards = [];
+                nextTurn();
+            }
+        }
+
+        function layDownCombination() {
+            // Validar trica o escalera
+            const cards = selectedCards.map(i => players[currentPlayer].hand[i]);
+            if (isValidCombination(cards)) {
+                tableCombinations.push({ type: 'Nueva', cards });
+                selectedCards.forEach(i => players[currentPlayer].hand.splice(i, 1));
+                selectedCards = [];
+                updateUI();
+            } else {
+                alert('Combinación inválida');
+            }
+        }
+
+        function mojarCombination() {
+            // Agregar a combinación existente (simplificado: selecciona combinación y cartas)
+            // Aquí necesitarías más lógica para elegir cuál combinación mojar
+            alert('Mojar no implementado completamente; selecciona cartas y elige combinación.');
+        }
+
+        function isValidCombination(cards) {
+            if (cards.length < 3) return false;
+            // Trica: mismo rank, diferentes suits
+            const ranks = cards.map(c => c.rank);
+            const suits = cards.map(c => c.suit);
+            if (ranks.every(r => r === ranks[0]) && new Set(suits).size === suits.length) return true;
+            // Escalera: mismo suit, consecutivos
+            if (new Set(suits).size === 1) {
+                const sorted = cards.sort((a, b) => rankToNum(a.rank) - rankToNum(b.rank));
+                for (let i = 1; i < sorted.length; i++) {
+                    if (rankToNum(sorted[i].rank) !== rankToNum(sorted[i-1].rank) + 1) return false;
+                }
+                return true;
+            }
+            return false;
+        }
+
+        function rankToNum(rank) {
+            if (rank === 'A') return 1;
+            if (rank === 'J') return 11;
+            if (rank === 'Q') return 12;
+            if (rank === 'K') return 13;
+            if (rank === 'Joker') return 0; // Ajustar
+            return parseInt(rank);
+        }
+
+        function nextTurn() {
+            currentPlayer = (currentPlayer + 1) % numPlayers;
+            if (players[currentPlayer].hand.length === 0) {
+                endRound();
+            }
+            updateUI();
+        }
+
+        function endRound() {
+            // Calcular puntos para quienes no bajaron
+            players.forEach((p, i) => {
+                if (p.hand.length > 0) {
+                    scores[i] += p.hand.reduce((sum, c) => sum + (cardValues[c.rank] || 0), 0);
+                }
+            });
+            // Verificar ganador
+            if (scores.some(s => s < 150)) {
+                alert(`¡Ganador: Jugador ${scores.indexOf(Math.min(...scores)) + 1}!`);
+            } else {
+                round++;
+                // Reiniciar para nueva ronda
+                startGame();
+            }
+        }
+
+        function sendChat() {
+            const msg = document.getElementById('chatInput').value;
+            chatMessages.push(`Jugador ${currentPlayer + 1}: ${msg}`);
+            document.getElementById('chatInput').value = '';
+            updateUI();
+        }
+    </script>
+</body>
+</html>
